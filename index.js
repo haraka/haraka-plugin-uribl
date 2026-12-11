@@ -151,8 +151,9 @@ export function inAddrArpaToIP(host) {
     if (arpa.length < 4) return host // Only full IP addresses
     host = arpa.join('.')
   } else if (ip_format === 'ip6') {
-    if (arpa.length < 32) return host // Only full IP addresses
-    host = arpa.join('.')
+    const nibbles = arpa.join('')
+    if (arpa.length !== 32 || !/^[0-9a-f]{32}$/i.test(nibbles)) return host
+    host = nibbles.match(/.{4}/g).join(':')
   }
   return host
 }
@@ -255,7 +256,7 @@ export function collectQueries(connection, hosts, type, results) {
     host = host.toLowerCase()
     connection.logdebug(this, `(${type}) checking: ${host}`)
 
-    if (!this.isValidTLD(host)) continue
+    if (!net.isIP(host) && !this.isValidTLD(host)) continue
 
     if (this.isExcluded(host)) {
       results.add(this, { skip: `excluded domain:${host}` })
@@ -319,8 +320,6 @@ export function buildLookup(host, zone, results) {
     lookup = host
   }
 
-  if (!lookup) return
-  if (this.cfg[zone].dqs_key) lookup = `${lookup}.${this.cfg[zone].dqs_key}`
   return lookup
 }
 
@@ -373,7 +372,9 @@ export function formatRejectMessage(zone, uri) {
  * @returns {Promise<{ uri: string, zone: string }>}
  */
 export async function checkQuery(connection, uri, zone) {
-  let lookup = `${uri}.${zone}`
+  // the DQS key goes only into the DNS name: uri reaches the SMTP reply
+  const dqs_key = this.cfg[zone]?.dqs_key
+  let lookup = dqs_key ? `${uri}.${dqs_key}.${zone}` : `${uri}.${zone}`
   if (lookup[lookup.length - 1] !== '.') lookup = `${lookup}.`
 
   let addrs

@@ -84,7 +84,7 @@ The following are optional for each list:
 
 - not_ipv6_compatible = 1 | true | yes | on | enabled
 
-  Skip this zone for IPv6 clients. Use when a list publishes only A records.
+  Specifies that IPv6 addresses should never be checked against this list.
 
 ## Spamhaus DQS
 
@@ -94,7 +94,7 @@ DQS key for Spamhaus's DQS mirrors.
 
 ## Other files
 
-- data.uribl.excludes
+- uribl.excludes
 
   This contains a list of domains that should never be looked up in any blacklist as they are known good and will never be listed. This helps to keep useless queries to a minimum.
 
