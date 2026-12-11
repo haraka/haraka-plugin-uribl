@@ -4,6 +4,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [3.0.1] - 2026-12-11
+
+- fix: look up IPs (HELO literals, body URLs)
+- fix: convert ip6.arpa names to IPv6 lookups
+- fix: keep the DQS key out of reject messages
+- fix(config): ignore SURBL blocked code 127.0.0.1
+- doc(README): uribl.excludes file name
+- doc(README): not_ipv6_compatible wording
+
 ### [3.0.0] - 2026-12-11
 
 - change: convert to ESM, require Node 24+
@@ -82,3 +91,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.0.10]: https://github.com/haraka/haraka-plugin-uribl/releases/tag/v1.0.10
 [2.0.0]: https://github.com/haraka/haraka-plugin-uribl/releases/tag/v2.0.0
 [3.0.0]: https://github.com/haraka/haraka-plugin-uribl/releases/tag/v3.0.0
+[3.0.1]: https://github.com/haraka/haraka-plugin-uribl/releases/tag/v3.0.1

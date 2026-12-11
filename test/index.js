@@ -106,7 +106,7 @@ describe('inAddrArpaToIP', () => {
     { '61.133.210.138.in-addr.arpa': '138.210.133.61' },
     {
       '2.0.0.0.0.0.0.0.0.0.0.0.a.0.0.0.5.9.1.0.b.0.0.0.0.7.4.0.1.0.0.2.ip6.arpa':
-        '2.0.0.1.0.4.7.0.0.0.0.b.0.1.9.5.0.0.0.a.0.0.0.0.0.0.0.0.0.0.0.2',
+        '2001:0470:000b:0195:000a:0000:0000:0002',
     },
   ]
 
@@ -120,6 +120,10 @@ describe('inAddrArpaToIP', () => {
 
   it('returns non-arpa hosts unchanged', () => {
     assert.equal(plugin.inAddrArpaToIP('example.com'), 'example.com')
+  })
+
+  it('leaves partial ip6.arpa names alone', () => {
+    assert.equal(plugin.inAddrArpaToIP('1.0.0.2.ip6.arpa'), '1.0.0.2.ip6.arpa')
   })
 
   it('leaves partial in-addr.arpa names alone', () => {
@@ -353,22 +357,6 @@ describe('buildLookup', () => {
     )
   })
 
-  it('appends a configured dqs_key', () => {
-    plugin.cfg['multi.surbl.org'].dqs_key = 'key123'
-    try {
-      assert.equal(
-        plugin.buildLookup(
-          'foo.example.com',
-          'multi.surbl.org',
-          connection.results,
-        ),
-        'example.com.key123',
-      )
-    } finally {
-      delete plugin.cfg['multi.surbl.org'].dqs_key
-    }
-  })
-
   it('reverses an IPv4 derived from in-addr.arpa', () => {
     assert.equal(
       plugin.buildLookup(
@@ -537,6 +525,51 @@ describe('do_lookups (local resolver)', () => {
     assert.equal(code, DENY)
   })
 
+  it('queries a public IPv4 address', async () => {
+    dnsServer.setZone('165.51.128.66.multi.uribl.com', { a: ['127.0.0.2'] })
+    const [code] = await runLookups(['66.128.51.165'], 'body')
+    assert.equal(code, DENY)
+  })
+
+  it('queries an IPv6 from ip6.arpa as reversed nibbles', async () => {
+    const arpa = net_utils.ipv6_reverse('2001:470:b:195:a::2')
+    dnsServer.setZone(`${arpa}.multi.uribl.com`, { a: ['127.0.0.2'] })
+    const [code] = await runLookups([`${arpa}.ip6.arpa`], 'body')
+    assert.equal(code, DENY)
+  })
+
+  it('honors no_ip_lookups for an ip6.arpa name', async () => {
+    const arpa = net_utils.ipv6_reverse('2001:470:b:195:a::2')
+    const [code] = await runLookups([`${arpa}.ip6.arpa`], 'helo')
+    assert.equal(code, undefined)
+    assert.ok(
+      getResult(connection, plugin).skip.some((s) =>
+        s.endsWith('disabled for dbl.spamhaus.org'),
+      ),
+    )
+  })
+
+  it('ignores the SURBL blocked-access code with the shipped config', async () => {
+    const shipped = makePlugin('uribl', {
+      configDir: `${import.meta.dirname}/..`,
+    })
+    dnsServer.setZone('blocked.com.multi.surbl.org', { a: ['127.0.0.1'] })
+    const result = await shipped.do_lookups(
+      connection,
+      ['www.blocked.com'],
+      'body',
+    )
+    assert.equal(result, undefined)
+
+    dnsServer.setZone('abuse.com.multi.surbl.org', { a: ['127.0.0.64'] })
+    const listed = await shipped.do_lookups(
+      connection,
+      ['www.abuse.com'],
+      'body',
+    )
+    assert.equal(listed?.code, DENY)
+  })
+
   it('skips a private IPv4 from in-addr.arpa', async () => {
     const [code] = await runLookups(['1.0.168.192.in-addr.arpa'], 'body')
     assert.equal(code, undefined)
@@ -549,8 +582,12 @@ describe('do_lookups (local resolver)', () => {
       a: ['127.0.0.2'],
     })
     try {
-      const [code] = await runLookups(['dqs.example.com'], 'body')
+      const [code, msg] = await runLookups(['dqs.example.com'], 'body')
       assert.equal(code, DENY)
+      assert.doesNotMatch(msg, /key123/)
+      assert.ok(
+        getResult(connection, plugin).fail.every((f) => !f.includes('key123')),
+      )
     } finally {
       delete plugin.cfg['multi.surbl.org'].dqs_key
     }
@@ -704,6 +741,17 @@ describe('do_lookups (local resolver)', () => {
       const conn = makeConnection({ withTxn: true })
       conn.transaction.body = {
         bodytext: 'visit http://black.xyz/promo today',
+        children: [],
+      }
+      const { rc } = await callHook(plugin, 'lookup_header_zones', conn)
+      assert.equal(rc, DENY)
+    })
+
+    it('queries numeric IP body URLs', async () => {
+      dnsServer.setZone('165.51.128.66.multi.surbl.org', { a: ['127.0.0.2'] })
+      const conn = makeConnection({ withTxn: true })
+      conn.transaction.body = {
+        bodytext: 'click http://66.128.51.165/promo',
         children: [],
       }
       const { rc } = await callHook(plugin, 'lookup_header_zones', conn)
