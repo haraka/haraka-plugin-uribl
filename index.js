@@ -1,18 +1,41 @@
 // Look up URLs in SURBL
 
-const dns = require('node:dns/promises')
-const net = require('node:net')
+import dns from 'node:dns/promises'
+import net from 'node:net'
 
-const { parseFrom, parseReplyTo } = require('@haraka/email-address')
-const tlds = require('haraka-tld')
-const net_utils = require('haraka-net-utils')
-const utils = require('haraka-utils')
+import { parseFrom, parseReplyTo } from '@haraka/email-address'
+import * as net_utils from '@haraka/net-utils'
+import * as tlds from '@haraka/tld'
+import * as utils from '@haraka/utils'
+
+/**
+ * @typedef {object} ResultStore
+ * @property {(plugin: object, obj: object) => unknown} add
+ */
+
+/**
+ * @typedef {object} ZoneConfig
+ * @property {string} [validate] regex an A record must match to count as listed
+ * @property {string | number} [bitmask] bits of the last octet that mean listed
+ * @property {string} [custom_msg] reject message; {uri} and {zone} are substituted
+ * @property {string} [dqs_key]
+ * @property {string} [no_ip_lookups]
+ * @property {string} [not_ipv6_compatible]
+ * @property {string} [strip_to_domain]
+ */
+
+/**
+ * @typedef {object} DenyResult
+ * @property {number} code
+ * @property {string} msg
+ */
+
+/** @typedef {(code?: number, msg?: string) => void} Next */
 
 // A blocked/dropped DNSBL query hangs on the c-ares default for ~25s; a bounded
 // resolver rejects it in a few seconds so a slow zone can't stall the whole
 // transaction (the hook timeout is the overall budget, this caps each lookup).
-const resolver = new dns.Resolver({ tries: 2, timeout: 1500 })
-exports.resolver = resolver
+export const resolver = new dns.Resolver({ tries: 2, timeout: 1500 })
 
 // Regexps to extract URIs from the message.
 const numeric_ip =
@@ -23,8 +46,9 @@ let schemed =
   /(\w{3,16}:\/{1,3}(?:[^\s/@]{1,64}@)?([a-zA-Z0-9][a-zA-Z0-9\-.]{0,250}\.(?:aero|arpa|asia|biz|cat|com|coop|edu|gov|info|int|jobs|mil|mobi|museum|name|net|org|pro|tel|travel|xxx|[a-zA-Z]{2})))(?!\w)/gi
 const isTruthy = (val) => /^(?:1|true|yes|enabled|on)$/i.test(val)
 
-exports.register = function () {
-  // haraka-tld loads async, rebuild again once the load resolves.
+/** Load the config and register the lookup hooks. */
+export function register() {
+  // the TLD lists load async; rebuild once they have
   this.buildExtractRegexps()
   if (typeof tlds.ready?.then === 'function') {
     tlds.ready.then(() => this.buildExtractRegexps())
@@ -45,9 +69,11 @@ exports.register = function () {
   }
 }
 
-// Widen the body URL extractors to every known TLD. Without this they only
-// match the ~25 hardcoded TLDs plus any 2-letter ccTLD, missing modern gTLDs.
-exports.buildExtractRegexps = function () {
+/**
+ * Widen the body URL extractors to every known TLD. Without this they only
+ * match the ~25 hardcoded TLDs plus any 2-letter ccTLD, missing modern gTLDs.
+ */
+export function buildExtractRegexps() {
   if (!tlds.top_level_tlds?.size) return
   this.logdebug('Building new regexps from TLD file')
   const alt = [...tlds.top_level_tlds].join('|')
@@ -61,7 +87,8 @@ exports.buildExtractRegexps = function () {
   )
 }
 
-exports.load_uribl_ini = function () {
+/** Load uribl.ini; reloads on change. */
+export function load_uribl_ini() {
   this.cfg = this.config.get('uribl.ini', () => {
     this.load_uribl_ini()
   })
@@ -74,7 +101,8 @@ exports.load_uribl_ini = function () {
   }
 }
 
-exports.load_uribl_exludes = function () {
+/** Load uribl.excludes; reloads on change. */
+export function load_uribl_exludes() {
   const newExcludes = new Set()
   const rawDomains = this.config.get('uribl.excludes', 'list', () => {
     this.load_uribl_exludes()
@@ -85,7 +113,11 @@ exports.load_uribl_exludes = function () {
   this.excludes = newExcludes
 }
 
-exports.isExcluded = function (host) {
+/**
+ * @param {string} host
+ * @returns {boolean} true when host or a parent domain is in uribl.excludes
+ */
+export function isExcluded(host) {
   const parts = host.split('.')
   for (let i = parts.length - 1; i >= 0; i--) {
     // host.example.com (i=1,0): example.com -> host.example.com
@@ -94,7 +126,11 @@ exports.isExcluded = function (host) {
   return false
 }
 
-exports.isValidTLD = function (host) {
+/**
+ * @param {string} host
+ * @returns {boolean}
+ */
+export function isValidTLD(host) {
   if (net.isIPv4(host) || net.isIPv6(host)) return false
   // Lists load asynchronously; until they are ready, don't filter by TLD.
   if (!tlds.top_level_tlds.size) return true
@@ -102,7 +138,11 @@ exports.isValidTLD = function (host) {
   return tlds.top_level_tlds.has(tld)
 }
 
-exports.inAddrArpaToIP = (host) => {
+/**
+ * @param {string} host
+ * @returns {string} the IP of a full in-addr.arpa or ip6.arpa name, else host
+ */
+export function inAddrArpaToIP(host) {
   const strippedHost = host.replace(/^\d+(?:\.\d+)?\//, '')
   const arpa = strippedHost.split(/\./).reverse()
   if (arpa.shift() !== 'arpa') return host
@@ -117,7 +157,13 @@ exports.inAddrArpaToIP = (host) => {
   return host
 }
 
-exports.getIPv4Lookup = function (host, zone, results) {
+/**
+ * @param {string} host
+ * @param {string} zone
+ * @param {ResultStore} results
+ * @returns {string | undefined} the reversed IP, or undefined when skipped
+ */
+export function getIPv4Lookup(host, zone, results) {
   if (isTruthy(this.cfg[zone].no_ip_lookups)) {
     results.add(this, {
       skip: `IP (${host}) disabled for ${zone}`,
@@ -133,7 +179,13 @@ exports.getIPv4Lookup = function (host, zone, results) {
   return host.split(/\./).reverse().join('.')
 }
 
-exports.getIPv6Lookup = function (host, zone, results) {
+/**
+ * @param {string} host
+ * @param {string} zone
+ * @param {ResultStore} results
+ * @returns {string | undefined} the nibble-reversed IP, or undefined when skipped
+ */
+export function getIPv6Lookup(host, zone, results) {
   if (
     isTruthy(this.cfg[zone].not_ipv6_compatible) ||
     isTruthy(this.cfg[zone].no_ip_lookups)
@@ -152,9 +204,16 @@ exports.getIPv6Lookup = function (host, zone, results) {
   return net_utils.ipv6_reverse(host)
 }
 
-// Resolves to { code, msg } when a host is listed (the caller should DENY),
-// or undefined when nothing matched.
-exports.do_lookups = async function (connection, hosts, type) {
+/**
+ * Resolves to { code, msg } when a host is listed (the caller should DENY),
+ * or undefined when nothing matched.
+ *
+ * @param {any} connection
+ * @param {string | string[]} hosts
+ * @param {string} type
+ * @returns {Promise<DenyResult | undefined>}
+ */
+export async function do_lookups(connection, hosts, type) {
   const results = connection?.transaction?.results || connection?.results
   if (!results) return
 
@@ -178,9 +237,17 @@ exports.do_lookups = async function (connection, hosts, type) {
   return this.runQueries(connection, queries_to_run, type, results)
 }
 
-// Turn the candidate hosts into a flat [lookup, zone] worklist, recording a
-// skip result for every host/zone pair that is filtered out along the way.
-exports.collectQueries = function (connection, hosts, type, results) {
+/**
+ * Turn the candidate hosts into a flat [lookup, zone] worklist, recording a
+ * skip result for every host/zone pair that is filtered out along the way.
+ *
+ * @param {any} connection
+ * @param {string[]} hosts
+ * @param {string} type
+ * @param {ResultStore} results
+ * @returns {Array<[string, string]>} [lookup, zone] pairs
+ */
+export function collectQueries(connection, hosts, type, results) {
   utils.shuffle(hosts)
 
   const queries = {}
@@ -229,9 +296,16 @@ exports.collectQueries = function (connection, hosts, type, results) {
   return queries_to_run
 }
 
-// Derive the name to look up for one host in one zone, or undefined when the
-// host should be skipped for that zone (private/disabled IP, etc).
-exports.buildLookup = function (host, zone, results) {
+/**
+ * Derive the name to look up for one host in one zone, or undefined when the
+ * host should be skipped for that zone (private/disabled IP, etc).
+ *
+ * @param {string} host
+ * @param {string} zone
+ * @param {ResultStore} results
+ * @returns {string | undefined}
+ */
+export function buildLookup(host, zone, results) {
   host = this.inAddrArpaToIP(host)
 
   let lookup
@@ -250,9 +324,15 @@ exports.buildLookup = function (host, zone, results) {
   return lookup
 }
 
-// Decide what a zone's A record means: 'listed' rejects, 'validate-fail' and
-// 'bitmask-miss' ignore the answer.
-exports.classifyResult = function (zoneCfg = {}, addrs) {
+/**
+ * Decide what a zone's A record means: 'listed' rejects, 'validate-fail' and
+ * 'bitmask-miss' ignore the answer.
+ *
+ * @param {ZoneConfig} zoneCfg
+ * @param {string[]} addrs
+ * @returns {'listed' | 'validate-fail' | 'bitmask-miss'}
+ */
+export function classifyResult(zoneCfg = {}, addrs) {
   if (zoneCfg.validate && !new RegExp(zoneCfg.validate).test(addrs[0])) {
     return 'validate-fail'
   }
@@ -269,7 +349,12 @@ exports.classifyResult = function (zoneCfg = {}, addrs) {
   return 'listed'
 }
 
-exports.formatRejectMessage = function (zone, uri) {
+/**
+ * @param {string} zone
+ * @param {string} uri
+ * @returns {string}
+ */
+export function formatRejectMessage(zone, uri) {
   const custom_msg = this.cfg[zone]?.custom_msg
   if (custom_msg) {
     return custom_msg.replace(/\{uri\}/g, uri).replace(/\{zone\}/g, zone)
@@ -277,10 +362,17 @@ exports.formatRejectMessage = function (zone, uri) {
   return `${uri} blacklisted in ${zone}`
 }
 
-// Resolve one zone lookup. Returns { uri, zone } when the host is listed, and
-// throws otherwise (DNS miss, failed validation, unmatched bitmask) so
-// Promise.any() yields the first hit and discards the rest.
-exports.checkQuery = async function (connection, uri, zone) {
+/**
+ * Resolve one zone lookup. Returns { uri, zone } when the host is listed, and
+ * throws otherwise (DNS miss, failed validation, unmatched bitmask) so
+ * Promise.any() yields the first hit and discards the rest.
+ *
+ * @param {any} connection
+ * @param {string} uri
+ * @param {string} zone
+ * @returns {Promise<{ uri: string, zone: string }>}
+ */
+export async function checkQuery(connection, uri, zone) {
   let lookup = `${uri}.${zone}`
   if (lookup[lookup.length - 1] !== '.') lookup = `${lookup}.`
 
@@ -313,12 +405,14 @@ exports.checkQuery = async function (connection, uri, zone) {
   return { uri, zone }
 }
 
-exports.runQueries = async function (
-  connection,
-  queries_to_run,
-  type,
-  results,
-) {
+/**
+ * @param {any} connection
+ * @param {Array<[string, string]>} queries_to_run
+ * @param {string} type
+ * @param {ResultStore} results
+ * @returns {Promise<DenyResult | undefined>}
+ */
+export async function runQueries(connection, queries_to_run, type, results) {
   utils.shuffle(queries_to_run)
 
   try {
@@ -359,7 +453,11 @@ function withTimeout(plugin, connection, type, work) {
   return Promise.race([lookup, timeout]).finally(() => clearTimeout(timer))
 }
 
-exports.lookup_remote_ip = async function (next, connection) {
+/**
+ * @param {Next} next
+ * @param {any} connection
+ */
+export async function lookup_remote_ip(next, connection) {
   const result = await withTimeout(this, connection, 'rdns', async () => {
     let rdns
     try {
@@ -377,7 +475,12 @@ exports.lookup_remote_ip = async function (next, connection) {
   next(result?.code, result?.msg)
 }
 
-exports.lookup_ehlo = async function (next, connection, helo) {
+/**
+ * @param {Next} next
+ * @param {any} connection
+ * @param {string} helo
+ */
+export async function lookup_ehlo(next, connection, helo) {
   const literal = net_utils
     .get_ipany_re('^\\[(?:IPv6:)?', '\\]$', '')
     .exec(helo)
@@ -388,19 +491,32 @@ exports.lookup_ehlo = async function (next, connection, helo) {
   next(result?.code, result?.msg)
 }
 
-exports.lookup_mailfrom = async function (next, connection, params) {
+/**
+ * @param {Next} next
+ * @param {any} connection
+ * @param {any[]} params
+ */
+export async function lookup_mailfrom(next, connection, params) {
   const result = await withTimeout(this, connection, 'envfrom', () =>
     this.do_lookups(connection, params[0].host, 'envfrom'),
   )
   next(result?.code, result?.msg)
 }
 
-exports.enable_body_parsing = (next, connection) => {
+/**
+ * @param {Next} next
+ * @param {any} connection
+ */
+export function enable_body_parsing(next, connection) {
   if (connection?.transaction) connection.transaction.parse_body = true
   next()
 }
 
-exports.lookup_header_zones = async function (next, connection) {
+/**
+ * @param {Next} next
+ * @param {any} connection
+ */
+export async function lookup_header_zones(next, connection) {
   const trans = connection.transaction
 
   const header_hosts = (parse, value) => {

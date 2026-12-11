@@ -1,25 +1,39 @@
-'use strict'
+import assert from 'node:assert'
+import { before, after, beforeEach, describe, it } from 'node:test'
 
-// assert: https://nodejs.org/api/assert.html
-const assert = require('node:assert')
-const { before, after, beforeEach, describe, it } = require('node:test')
-
-const net_utils = require('haraka-net-utils')
-const tlds = require('haraka-tld')
-const uribl = require('../index.js')
-const {
+import * as net_utils from '@haraka/net-utils'
+import * as tlds from '@haraka/tld'
+import {
   makeConnection,
   makePlugin,
   callHook,
   callConnect,
   getResult,
-} = require('haraka-test-fixtures')
+  dns,
+} from '@haraka/test-fixtures'
+
+import * as uribl from '../index.js'
+
+const configDir = import.meta.dirname
 
 let plugin, connection
 
 beforeEach(() => {
-  plugin = makePlugin('uribl', { configDir: __dirname })
+  plugin = makePlugin('uribl', { configDir })
 })
+
+// ESM bindings are read-only, so swap the shared Set's contents
+function withTopLevelTlds(list, fn) {
+  const saved = [...tlds.top_level_tlds]
+  tlds.top_level_tlds.clear()
+  for (const tld of list) tlds.top_level_tlds.add(tld)
+  try {
+    fn()
+  } finally {
+    tlds.top_level_tlds.clear()
+    for (const tld of saved) tlds.top_level_tlds.add(tld)
+  }
+}
 
 describe('uribl', () => {
   it('loads', () => {
@@ -39,27 +53,19 @@ describe('uribl', () => {
 
 describe('register', () => {
   it('buildExtractRegexps is a no-op until the TLD set loads', () => {
-    const saved = tlds.top_level_tlds
-    tlds.top_level_tlds = new Set()
-    try {
+    withTopLevelTlds([], () => {
       assert.doesNotThrow(() => plugin.buildExtractRegexps())
-    } finally {
-      tlds.top_level_tlds = saved
-    }
+    })
   })
 
   it('buildExtractRegexps rebuilds from the TLD set', () => {
-    const saved = tlds.top_level_tlds
-    tlds.top_level_tlds = new Set(['com', 'net', 'example'])
-    try {
+    withTopLevelTlds(['com', 'net', 'example'], () => {
       assert.doesNotThrow(() => plugin.buildExtractRegexps())
-    } finally {
-      tlds.top_level_tlds = saved
-    }
+    })
   })
 
   it('aborts and registers no hooks when no zones are configured', () => {
-    const p = makePlugin('uribl', { configDir: __dirname, register: false })
+    const p = makePlugin('uribl', { configDir, register: false })
     p.load_uribl_ini = function () {
       this.cfg = { main: {} }
       this.zones = []
@@ -249,13 +255,9 @@ describe('isValidTLD', () => {
   })
 
   it('falls open while the TLD set is still loading', () => {
-    const saved = tlds.top_level_tlds
-    tlds.top_level_tlds = new Set()
-    try {
+    withTopLevelTlds([], () => {
       assert.equal(plugin.isValidTLD('host.invalidtld'), true)
-    } finally {
-      tlds.top_level_tlds = saved
-    }
+    })
   })
 })
 
@@ -431,7 +433,7 @@ describe('do_lookups', () => {
 })
 
 // These tests drive the plugin's real node:dns queries at a local DNS server
-// (haraka-test-fixtures' fixtures.dns) so the lookup/answer paths are
+// (@haraka/test-fixtures' dns) so the lookup/answer paths are
 // deterministic without stubbing the resolver.
 describe('do_lookups (local resolver)', () => {
   let dnsServer
@@ -439,7 +441,7 @@ describe('do_lookups (local resolver)', () => {
 
   before(async () => {
     await tlds.ready
-    dnsServer = await require('haraka-test-fixtures').dns.start()
+    dnsServer = await dns.start()
     savedServers = uribl.resolver.getServers()
     uribl.resolver.setServers([`127.0.0.1:${dnsServer.port}`])
   })
