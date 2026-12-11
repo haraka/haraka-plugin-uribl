@@ -4,6 +4,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [3.0.0] - 2026-12-11
+
+- change: convert to ESM, require Node 24+
+- change: exports map; no deep imports
+- feat: .d.ts generated from JSDoc
+- dep: use the @haraka/* libraries
+- chore: sync workflows; drop issue templates
+
 ### [2.0.0] - 2026-06-03
 
 - security: bound URL-extraction regexes to stop polynomial ReDoS on the body
@@ -25,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - test: refactored against test-fixtures 1.7.0
 - test: cover do_lookups and hooks via fixtures.dns
 - test: raise coverage from 51 to 98%
+- qlty: raise maintainability score from F to A
 
 ### [1.0.10] - 2025-01-26
 
@@ -72,3 +81,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.0.9]: https://github.com/haraka/haraka-plugin-uribl/releases/tag/v1.0.9
 [1.0.10]: https://github.com/haraka/haraka-plugin-uribl/releases/tag/v1.0.10
 [2.0.0]: https://github.com/haraka/haraka-plugin-uribl/releases/tag/v2.0.0
+[3.0.0]: https://github.com/haraka/haraka-plugin-uribl/releases/tag/v3.0.0
