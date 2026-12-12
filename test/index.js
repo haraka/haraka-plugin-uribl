@@ -387,6 +387,50 @@ describe('buildLookup', () => {
   })
 })
 
+describe('[check] relay and authenticated', () => {
+  beforeEach(() => {
+    connection = makeConnection()
+  })
+
+  it('[check] is not a zone, and defaults to checking everything', () => {
+    assert.ok(!plugin.zones.includes('check'))
+    assert.equal(plugin.cfg.check.relay, true)
+    assert.equal(plugin.cfg.check.authenticated, true)
+    connection.relaying = true
+    assert.equal(plugin.should_skip(connection), undefined)
+  })
+
+  it('relay=false skips a session relaying without AUTH', async () => {
+    plugin.cfg.check.relay = false
+    connection.relaying = true
+    plugin.collectQueries = () => assert.fail('looked up a skipped session')
+    assert.equal(
+      await plugin.do_lookups(connection, ['example.com'], 'body'),
+      undefined,
+    )
+    assert.deepEqual(connection.results.get(plugin).skip, ['body (relay)'])
+  })
+
+  it('relay=false still checks an authenticated session', () => {
+    plugin.cfg.check.relay = false
+    connection.relaying = true
+    connection.notes.auth_user = 'user@example.com'
+    assert.equal(plugin.should_skip(connection), undefined)
+  })
+
+  it('authenticated=false skips an authenticated session', () => {
+    plugin.cfg.check.authenticated = false
+    connection.relaying = true
+    connection.notes.auth_user = 'user@example.com'
+    assert.equal(plugin.should_skip(connection), 'authenticated')
+  })
+
+  it('relay=false does not skip a session that is not relaying', () => {
+    plugin.cfg.check.relay = false
+    assert.equal(plugin.should_skip(connection), undefined)
+  })
+})
+
 describe('do_lookups', () => {
   beforeEach(() => {
     connection = makeConnection()
@@ -431,7 +475,7 @@ describe('do_lookups (local resolver)', () => {
     await tlds.ready
     dnsServer = await dns.start()
     savedServers = uribl.resolver.getServers()
-    uribl.resolver.setServers([`127.0.0.1:${dnsServer.port}`])
+    uribl.resolver.setServers([`${dnsServer.address}:${dnsServer.port}`])
   })
 
   after(async () => {

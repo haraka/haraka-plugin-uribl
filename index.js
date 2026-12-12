@@ -89,11 +89,17 @@ export function buildExtractRegexps() {
 
 /** Load uribl.ini; reloads on change. */
 export function load_uribl_ini() {
-  this.cfg = this.config.get('uribl.ini', () => {
-    this.load_uribl_ini()
-  })
+  this.cfg = this.config.get(
+    'uribl.ini',
+    { booleans: ['+check.relay', '+check.authenticated'] },
+    () => {
+      this.load_uribl_ini()
+    },
+  )
 
-  this.zones = Object.keys(this.cfg).filter((a) => a !== 'main')
+  this.zones = Object.keys(this.cfg).filter(
+    (a) => a !== 'main' && a !== 'check',
+  )
 
   // defaults
   if (!this.cfg.main.max_uris_per_list) {
@@ -206,6 +212,21 @@ export function getIPv6Lookup(host, zone, results) {
 }
 
 /**
+ * Which [check] setting exempts this session from lookups, if any.
+ * relay=false exempts sessions relaying without AUTH (e.g. relay ACL hosts),
+ * authenticated=false exempts authenticated sessions.
+ *
+ * @param {any} connection
+ * @returns {'authenticated' | 'relay' | undefined}
+ */
+export function should_skip(connection) {
+  const check = this.cfg.check ?? {}
+  const authed = Boolean(connection?.notes?.auth_user)
+  if (authed) return check.authenticated === false ? 'authenticated' : undefined
+  if (connection?.relaying && check.relay === false) return 'relay'
+}
+
+/**
  * Resolves to { code, msg } when a host is listed (the caller should DENY),
  * or undefined when nothing matched.
  *
@@ -217,6 +238,12 @@ export function getIPv6Lookup(host, zone, results) {
 export async function do_lookups(connection, hosts, type) {
   const results = connection?.transaction?.results || connection?.results
   if (!results) return
+
+  const skip = this.should_skip(connection)
+  if (skip) {
+    results.add(this, { skip: `${type} (${skip})` })
+    return
+  }
 
   if (typeof hosts === 'string') hosts = [hosts]
 

@@ -28,6 +28,21 @@ The main section can contain the following options:
 
   This option limits the maximum number of unique lookups that will be submitted for each list after the input has been normalized into the query format required for the list. Any lookups greater than the limit will be discarded.
 
+The check section chooses which sessions are looked up:
+
+- relay
+
+  Default: true
+
+  When false, sessions that relay without authenticating (such as hosts
+  in a relay ACL) are not looked up.
+
+- authenticated
+
+  Default: true
+
+  When false, authenticated sessions are not looked up.
+
 List sections should be named as the zone of the blacklist and can contain the following options:
 
 At least one of the following must be set for any queries to be run for the blacklist.
