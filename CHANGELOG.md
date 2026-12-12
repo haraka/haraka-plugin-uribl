@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- feat: [check] relay and authenticated options
+
 ### [3.0.1] - 2026-12-11
 
 - fix: look up IPs (HELO literals, body URLs)
