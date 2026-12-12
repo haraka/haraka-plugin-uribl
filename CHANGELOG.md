@@ -6,11 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### [3.0.2] - 2026-12-11
 
-#### Added
-
-- [check] relay and authenticated options (#23)
-
-- feat: [check] relay and authenticated options
+- feat[check] relay and authenticated options (#23)
 
 ### [3.0.1] - 2026-12-11
 
