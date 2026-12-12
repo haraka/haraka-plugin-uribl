@@ -1,6 +1,6 @@
 {
   "name": "haraka-plugin-uribl",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Haraka plugin that checks domains in emails against URI blacklists",
   "files": [
     "CHANGELOG.md",
